@@ -73,13 +73,8 @@ def get_animation_deltas_ribbon(obj,original_anim_vertices,original_anim_joints,
 			centroid_velocity = centroid - np.sum(original_anim_vertices[frame-1],axis=0)/n_vertices
 
 		centroid_velocity /= norm(centroid_velocity)
-		# print(centroid_velocity)
 
 		animation_deltas[frame] = (original_anim_vertices[frame]-centroid) @ centroid_velocity
-
-		# animation_deltas[frame] = []
-		# for i in range(n_vertices):
-			# animation_deltas[frame].append(np.dot(-obj.data.vertices[i].normal,centroid_velocity))
 
 		max_delta = max(animation_deltas[frame])
 		animation_deltas[frame] = animation_deltas[frame]/max_delta
@@ -127,8 +122,6 @@ def get_animation_deltas_ribbon(obj,original_anim_vertices,original_anim_joints,
 					else:
 						joints_velocities = [joints[0] - original_anim_joints[frame-1][bone_name][0], joints[1] - original_anim_joints[frame-1][bone_name][1]]
 
-					# joints_velocities = [(joints_velocities[0]+joints_velocities[1])/2,(joints_velocities[0]+joints_velocities[1])/2]
-
 					if np.all(joints_velocities[0] == 0) and np.all(joints_velocities[1] == 0):
 						still_bones.append(bone_name)
 						continue
@@ -147,17 +140,12 @@ def get_animation_deltas_ribbon(obj,original_anim_vertices,original_anim_joints,
 
 					joints_velocities = [j0,j1]
 
-
-					# joints_velocities = [joints_velocities[0]/norm(joints_velocities[0]) if norm(joints_velocities[0]) != 0 else joints_velocities[0],joints_velocities[1]/norm(joints_velocities[1]) if norm(joints_velocities[1]) != 0 else joints_velocities[1]]
-
 					omega = np.arccos(dot(joints_velocities[0],joints_velocities[1])) if not zero_velocity else 0
 					sin_omega = np.sin(omega)
 
 					bone_length = norm(joints[1] - joints[0])
 					bone_axis = (joints[1] - joints[0])/bone_length
 
-					# interpolation_weights = []
-					# projected = joints[0] + np.resize((vertices_group-joints[0]) @ bone_axis,(n_vertices_group,1)) * bone_axis
 					projected = joints[0] + ((vertices_group-joints[0]) @ bone_axis)[:,np.newaxis] * bone_axis
 					d1 = np.linalg.norm(joints[1]-projected,axis=1)/bone_length
 					sign_d1 = np.dot(joints[1]-projected,joints[1]-joints[0])
@@ -167,29 +155,17 @@ def get_animation_deltas_ribbon(obj,original_anim_vertices,original_anim_joints,
 					w1_array = 1-w0_array
 
 					if sin_omega > 0.1:
-						# projected_velocity = np.resize(np.sin(w0_array*omega)/sin_omega,(n_vertices_group,1)) * joints_velocities[0] + np.resize(np.sin(w1_array*omega)/sin_omega,(n_vertices_group,1)) * joints_velocities[1]
 						projected_velocity = (np.sin(w0_array*omega)/sin_omega)[:,np.newaxis] * joints_velocities[0] + (np.sin(w1_array*omega)/sin_omega)[:,np.newaxis] * joints_velocities[1]
 					else:
-						# projected_velocity = np.resize(w0_array,(n_vertices_group,1)) * joints_velocities[0] + np.resize(w1_array,(n_vertices_group,1)) * joints_velocities[1]
 						projected_velocity = w0_array[:,np.newaxis] * joints_velocities[0] + w1_array[:,np.newaxis] * joints_velocities[1]
 
 					bax_dot_projectedvel = projected_velocity @ bone_axis
-					# ribbon_normal = projected_velocity - (np.resize(bax_dot_projectedvel,(n_vertices_group,1)) * bone_axis)
 					ribbon_normal = projected_velocity - (bax_dot_projectedvel[:,np.newaxis] * bone_axis)
-					# ribbon_normal /= np.resize(np.linalg.norm(ribbon_normal,axis=1),(n_vertices_group,1))
 					ribbon_normal /= np.linalg.norm(ribbon_normal,axis=1)[:,np.newaxis]
-
-					# if frame == 9:
-					# 	vertices = vertices_group
-					# 	pi = vertices-np.sum((vertices-joints[0])*ribbon_normal,axis=1)[:,np.newaxis]*ribbon_normal
-					# 	add_mesh_to_scene(f"ribbon_{obj.name}",verts=pi,edges=[],faces=faces)
 
 					deltas_ribbon = np.nan_to_num(np.sum((vertices_group - joints[0])*ribbon_normal,axis=1))
 
 					colinear_weights = 1-np.abs(bax_dot_projectedvel)**2
-					# colinear_weights = np.ones(len(bax_dot_projectedvel))
-
-					# interpolation_weights = np.stack((w0_array,w1_array),axis=1)
 
 					deltas_groups[bone_name] = deltas_ribbon
 
@@ -249,16 +225,11 @@ def get_animation_deltas_ribbon(obj,original_anim_vertices,original_anim_joints,
 
 					for i in range(n_vertices_group):
 						max_delta = w0_array_group[bone_name][i] * max_parent_joint + w1_array_group[bone_name][i] * max_child_joint
-						# max_delta = max_body_part[bone_name]
 
 						animation_deltas[frame][vertices_ids[i]] += colinear_weights_groups[bone_name][i] * weights_group[i] * (deltas_groups[bone_name][i]/max_delta)
-						# animation_deltas[frame][vertices_ids[i]] += weights_group[i] * (deltas_groups[bone_name][i]/max_delta)
-						# animation_deltas[frame][vertices_ids[i]] += colinear_weights_groups[bone_name][i] * weights_group[i] * deltas_groups[bone_name][i]
-						# animation_deltas[frame][vertices_ids[i]] += colinear_weights_groups[bone_name][i] * deltas_groups[bone_name][i]
 				
 	wm.progress_end()
 
 	animation_deltas = temporal_smooth_delta(animation_deltas,smooth_window,frame_start,frame_end,n_vertices)
-	# print(max(animation_deltas[6]))
 
 	return animation_deltas

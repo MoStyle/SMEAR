@@ -170,16 +170,6 @@ class MotionLinesControlPanel(EffectControlPanel,bpy.types.Panel):
             GN_parameter("Line Material")
         ]
 
-def clear_attributes(obj):
-    attributes = obj.data.attributes
-    to_remove = []
-    for at in attributes:
-        if at.name.startswith("upsampled") or at.name.startswith("delta") or at.name.startswith("velocities") or at.name.startswith("positions"):
-            to_remove.append(at.name)
-
-    for name in to_remove:
-        obj.data.attributes.remove(obj.data.attributes[name])
-
 class UnbakeSmearOperator(bpy.types.Operator):
     bl_idname = "scene.unbake_smear"
     bl_label = "Unbake Smears"
@@ -213,37 +203,12 @@ class BakeDeltasTrajectoriesOperator(bpy.types.Operator):
     def execute(self,context):
         scene = context.scene
         if not self.appended_files:
-            path = os.path.dirname(os.path.realpath(__file__))
-            abspath = bpy.path.abspath(path)
-            filepath = os.path.join(abspath, "smear_frames_nodes.blend")
-
-            node_group_name="Smear Frames Controler"
-            bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
-            node_group_name="Smear Frames Controler - Multiples"
-            bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
-            node_group_name="Smear Frames Controler - Lines"
-            bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
-
-            material_name="Delta_Visualization"
-            bpy.ops.wm.append(filepath = os.path.join(filepath, "Material", material_name), directory = os.path.join(filepath, "Material"), filename = material_name)
-
-            material_name="MultipleTransparency"
-            bpy.ops.wm.append(filepath = os.path.join(filepath, "Material", material_name), directory = os.path.join(filepath, "Material"), filename = material_name)
-
-            self.appended_files = True
+            self.append_files()
 
         obj = bpy.context.active_object
         if obj.type == 'MESH':
             current_frame = bpy.context.scene.frame_current
             clear_attributes(obj)
-
-            armature = None
-            for mod in obj.modifiers:
-                if mod.type == "NODES" and not (mod.node_group is None) and mod.node_group.name == "Smear Frames Controler":
-                    original_identifier = mod.node_group.interface.items_tree["Original"].identifier
-                    mod[original_identifier] = True
-                if mod.type == "ARMATURE":
-                    armature = mod.object
 
             frame_start = math.inf
             frame_end = 0
@@ -262,11 +227,8 @@ class BakeDeltasTrajectoriesOperator(bpy.types.Operator):
                     frame_start = min(keyframe_frames[0],frame_start)
                     frame_end = max(keyframe_frames[-1], frame_end)
 
-            bones_to_discard = []
-            if armature != None and scene.smear.discardedBone != "":
-                selected_bones = [armature.data.bones[bone] for bone in scene.smear.discardedBone.split(", ")]
-                bones_to_discard = [child.name for b in selected_bones for child in b.children_recursive]
-
+            bones_to_discard = self.get_bones_to_discard(obj, scene)
+            
             positions, joints = get_anim_vertices_and_joints(obj,frame_start,frame_end,bones_to_discard,camera_coord=scene.smear.cameraPOV)
 
             animation_deltas = deltagen.get_animation_deltas_ribbon(obj,positions,joints,bpy.context.scene.camera,scene.smear.smoothWindow,full_body=scene.smear.fullBody)
@@ -290,6 +252,43 @@ class BakeDeltasTrajectoriesOperator(bpy.types.Operator):
             bpy.context.scene.frame_set(current_frame)
 
         return {'FINISHED'}
+
+    
+    def append_files(self):
+        path = os.path.dirname(os.path.realpath(__file__))
+        abspath = bpy.path.abspath(path)
+        filepath = os.path.join(abspath, "smear_frames_nodes.blend")
+
+        node_group_name="Smear Frames Controler"
+        bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
+        node_group_name="Smear Frames Controler - Multiples"
+        bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
+        node_group_name="Smear Frames Controler - Lines"
+        bpy.ops.wm.append(filepath = os.path.join(filepath, "NodeTree", node_group_name), directory = os.path.join(filepath, "NodeTree"), filename = node_group_name)
+
+        material_name="Delta_Visualization"
+        bpy.ops.wm.append(filepath = os.path.join(filepath, "Material", material_name), directory = os.path.join(filepath, "Material"), filename = material_name)
+
+        material_name="MultipleTransparency"
+        bpy.ops.wm.append(filepath = os.path.join(filepath, "Material", material_name), directory = os.path.join(filepath, "Material"), filename = material_name)
+
+        self.appended_files = True
+
+    def get_bones_to_discard(self,obj,scene):
+        armature = None
+        bones_to_discard = []
+        for mod in obj.modifiers:
+            if mod.type == "NODES" and not (mod.node_group is None) and mod.node_group.name == "Smear Frames Controler":
+                original_identifier = mod.node_group.interface.items_tree["Original"].identifier
+                mod[original_identifier] = True
+            if mod.type == "ARMATURE":
+                armature = mod.object
+        
+        if armature != None and scene.smear.discardedBone != "":
+            selected_bones = [armature.data.bones[bone] for bone in scene.smear.discardedBone.split(", ")]
+            bones_to_discard = [child.name for b in selected_bones for child in b.children_recursive]
+
+        return bones_to_discard
 
 def set_node_tree(obj,frame_start,frame_end,cameraPOV):
     node_tree_exists = False
@@ -334,28 +333,19 @@ def set_node_tree(obj,frame_start,frame_end,cameraPOV):
             
             obj.modifiers.move(smear_index,max(subsurface_index-1,0))
 
-    mod = obj.modifiers.get("Smear Control Panel")
+    def set_node_value(mod,property_name,value):
+        id = mod.node_group.interface.items_tree[property_name].identifier
+        mod.properties.inputs[id]['value'] = value
 
-    object_identifier = mod.node_group.interface.items_tree["Object"].identifier
-    mod[object_identifier] = obj
+    mod = obj.modifiers["Smear Control Panel"]
 
-    aggregated_identifier = mod.node_group.interface.items_tree["Aggregated"].identifier
-    mod[aggregated_identifier] = bpy.data.objects[f"aggregated_animation_{obj.name}"]
-
-    first_frame_identifier = mod.node_group.interface.items_tree["First Frame"].identifier
-    mod[first_frame_identifier] = frame_start
-
-    last_frame_identifier = mod.node_group.interface.items_tree["Last Frame"].identifier
-    mod[last_frame_identifier] = frame_end
-
-    original_identifier = mod.node_group.interface.items_tree["Original"].identifier
-    mod[original_identifier] = False
-
-    cameraPOV_identifier = mod.node_group.interface.items_tree["Camera POV"].identifier
-    mod[cameraPOV_identifier] = cameraPOV
-
-    camera_identifier = mod.node_group.interface.items_tree["Camera"].identifier
-    mod[camera_identifier] = bpy.context.scene.camera
+    set_node_value(mod, "Object", obj)
+    set_node_value(mod, "Aggregated", bpy.data.objects[f"aggregated_animation_{obj.name}"])
+    set_node_value(mod, "First Frame", frame_start)
+    set_node_value(mod, "Last Frame", frame_end)
+    set_node_value(mod, "Original", False)
+    set_node_value(mod, "Camera POV", cameraPOV)
+    set_node_value(mod, "Camera", bpy.context.scene.camera)
 
     manual_weights_group_identifier = mod.node_group.interface.items_tree["Manual Weights Group"].identifier
     bpy.ops.object.geometry_nodes_input_attribute_toggle(input_name = manual_weights_group_identifier, modifier_name = "Smear Control Panel")
@@ -389,3 +379,13 @@ def unregister():
     bpy.utils.unregister_class(ElongatedInbetweensControlPanel)
     bpy.utils.unregister_class(MotionLinesControlPanel)
     bpy.utils.unregister_class(MultipleInbetweensControlPanel)
+
+def clear_attributes(obj):
+    attributes = obj.data.attributes
+    to_remove = []
+    for at in attributes:
+        if at.name.startswith("upsampled") or at.name.startswith("delta") or at.name.startswith("velocities") or at.name.startswith("positions"):
+            to_remove.append(at.name)
+
+    for name in to_remove:
+        obj.data.attributes.remove(obj.data.attributes[name])

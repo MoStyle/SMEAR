@@ -6,10 +6,12 @@
 bl_info = {
 	"name":"Smear",
 	"author": "Jean Basset",
-	"version": (1, 1, 8),
+	"version": (1, 1, 5),
 	"blender": (4,2,0),
 	"category": "Animation",
 }
+
+_needs_reload = "bpy" in locals()
 
 import bpy
 from . import smear_control_panel 
@@ -22,3 +24,8 @@ def unregister():
 
 if __name__ == "__main__":
 	register()
+
+if _needs_reload:
+    import importlib
+    module1 = importlib.reload(smear_control_panel)
+    print("Add-on Reloaded")
